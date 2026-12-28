@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 
 enum class DisplayMode { VR_STEREO, HANDHELD_MONO }
 enum class TrackingMode { AUTO, OPTICAL_FLOW, GYROSCOPE, TOUCH_ONLY }
-enum class AppLanguage { ENGLISH, BANGLISH, BANGLA }
 enum class SpaceEnvironment(val displayName: String) {
     PASSTHROUGH("Passthrough Room"),
     STARRY_OBSERVATORY("Starry Observatory"),
@@ -27,10 +26,6 @@ class Prefs(context: Context) {
     var trackingMode: TrackingMode
         get() = TrackingMode.entries.getOrElse(sp.getInt("tracking_mode", 0)) { TrackingMode.AUTO }
         set(value) = sp.edit().putInt("tracking_mode", value.ordinal).apply()
-
-    var language: AppLanguage
-        get() = AppLanguage.entries.getOrElse(sp.getInt("language", 0)) { AppLanguage.ENGLISH }
-        set(value) = sp.edit().putInt("language", value.ordinal).apply()
 
     var spaceEnvironment: SpaceEnvironment
         get() = SpaceEnvironment.entries.getOrElse(sp.getInt("space_env", 0)) { SpaceEnvironment.PASSTHROUGH }

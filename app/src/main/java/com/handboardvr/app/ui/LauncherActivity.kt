@@ -22,7 +22,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.handboardvr.app.BuildConfig
 import com.handboardvr.app.HandBoardApp
-import com.handboardvr.app.core.AppLanguage
 import com.handboardvr.app.core.DisplayMode
 import com.handboardvr.app.i18n.AppStrings
 
@@ -64,7 +63,7 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun renderHub() {
         val prefs = HandBoardApp.instance.prefs
-        val s = AppStrings.get(prefs.language)
+        val s = AppStrings.default
         val thermal = HandBoardApp.instance.thermalGuardian
         val sm = getSystemService(SENSOR_SERVICE) as SensorManager
         val hasGyro = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
@@ -109,44 +108,6 @@ class LauncherActivity : AppCompatActivity() {
             setPadding(0, 6, 0, 24)
         }
         col.addView(subtitle)
-
-        // Language switcher row (EN / Banglish / বাংলা)
-        val langRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 20 }
-        }
-        val langItems = listOf(
-            AppLanguage.ENGLISH to "English",
-            AppLanguage.BANGLISH to "Banglish",
-            AppLanguage.BANGLA to "বাংলা"
-        )
-        for ((lang, label) in langItems) {
-            val selected = prefs.language == lang
-            val chip = TextView(this).apply {
-                text = label
-                gravity = Gravity.CENTER
-                textSize = 13f
-                setTextColor(if (selected) Color.parseColor("#0B1120") else Color.parseColor("#CBD5E1"))
-                setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
-                setPadding(24, 14, 24, 14)
-                background = pillDrawable(
-                    if (selected) "#38BDF8" else "#152038",
-                    if (selected) "#38BDF8" else "#263554"
-                )
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = 10
-                }
-                setOnClickListener {
-                    prefs.language = lang
-                    renderHub()
-                }
-            }
-            langRow.addView(chip)
-        }
-        col.addView(langRow)
 
         // Live hardware status card
         val statusCard = cardLayout().apply {
@@ -230,7 +191,7 @@ class LauncherActivity : AppCompatActivity() {
 
         // Feature summary footer
         val footer = TextView(this).apply {
-            text = "Includes Browser • 360°/3D Cinema • Notes • Phonetic Typing • Calculator • Photos • Clock/Pomodoro • Teleprompter • On-Device OCR • BladeFlow • 7 Spaces"
+            text = "Includes Browser • 360°/3D Cinema • Notes • Calculator • Photos • Clock/Pomodoro • Teleprompter • On-Device OCR • Air Paint • BladeFlow • 7 Spaces"
             setTextColor(Color.parseColor("#64748B"))
             textSize = 12f
             gravity = Gravity.CENTER

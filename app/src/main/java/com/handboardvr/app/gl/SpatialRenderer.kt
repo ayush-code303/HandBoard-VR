@@ -67,8 +67,11 @@ class SpatialRenderer(
     // Camera orientation & aspect correction
     @Volatile var cameraRelativeRotationDeg: Int = 0
     @Volatile var cameraRotationOverrideDeg: Int = -1 // -1 = Auto
+    @Volatile var displayRotation: Int = android.view.Surface.ROTATION_90
     @Volatile var cameraBufferWidth: Int = 1280
     @Volatile var cameraBufferHeight: Int = 720
+    @Volatile var lastAppliedCameraDeg: Int = 270
+        private set
 
     private var surfaceWidth = 1280
     private var surfaceHeight = 720
@@ -268,7 +271,8 @@ class SpatialRenderer(
     }
 
     private fun drawCameraBackground(eyeSign: Float, eyeWidth: Int, applyBarrel: Boolean) {
-        val rotDeg = resolveCameraRotationDeg(stMatrix, cameraRelativeRotationDeg, cameraRotationOverrideDeg)
+        val rotDeg = resolveCameraRotationDeg(displayRotation, cameraRelativeRotationDeg, cameraRotationOverrideDeg)
+        lastAppliedCameraDeg = rotDeg
         val rotRad = (rotDeg * PI / 180.0).toFloat()
 
         // Aspect-ratio cover crop so objects keep realistic proportions in both stereo and mono
@@ -926,25 +930,23 @@ class SpatialRenderer(
 
     companion object {
         /**
-         * Resolves the extra clockwise UV rotation needed so CameraX SurfaceTexture frames
-         * render upright in landscape VR.
-         * - If user explicitly picks 0/90/180/270, honors that directly.
-         * - In Auto mode (-1), inspects any rotation already baked into stMatrix so we never
-         *   double-rotate, and applies the missing delta from [relativeRotationDeg].
+         * Resolves the UV rotation (degrees) needed so rear-camera CameraX SurfaceTexture frames
+         * render upright on a landscape VR display.
+         * - Explicit user override (0, 90, 180, 270) always wins.
+         * - In Auto mode (-1), applies 270° (-90° CW -> upright) for standard landscape (ROTATION_90)
+         *   and 90° for reverse landscape (ROTATION_270).
          */
         fun resolveCameraRotationDeg(
-            stMatrix: FloatArray,
+            displayRotation: Int,
             relativeRotationDeg: Int,
             overrideDeg: Int
         ): Int {
             if (overrideDeg in listOf(0, 90, 180, 270)) return overrideDeg
-            val stAngleRad = atan2(stMatrix.getOrElse(1) { 0f }.toDouble(), stMatrix.getOrElse(0) { 1f }.toDouble())
-            val stAngleDeg = (((Math.toDegrees(stAngleRad) / 90.0).roundToInt() * 90) % 360 + 360) % 360
-            val desiredDeg = ((relativeRotationDeg % 360) + 360) % 360
-            return if (stAngleDeg == 0 && (desiredDeg == 90 || desiredDeg == 270)) {
-                desiredDeg
-            } else {
-                0
+            return when (displayRotation) {
+                android.view.Surface.ROTATION_90 -> 270
+                android.view.Surface.ROTATION_270 -> 90
+                android.view.Surface.ROTATION_180 -> 180
+                else -> ((relativeRotationDeg % 360) + 360) % 360
             }
         }
     }

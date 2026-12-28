@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.1 (28 December 2026)
+
+### Fixed
+- **Camera Upright Rotation in Landscape (`270°` / `90°` Auto Default):** Fixed `SpatialRenderer.resolveCameraRotationDeg` so standard landscape (`ROTATION_90`) defaults to `270°` (-90° CW → upright) and reverse landscape (`ROTATION_270`) defaults to `90°` when `SurfaceTexture` delivers a portrait-oriented rear-camera feed, plus displays the exact applied angle (`Cam:270°`) right on the VR HUD.
+- **Launch Center Framing:** Added a one-time 400 ms auto-recenter after startup so `HandBoard VR Hub` and the floating 3D dock spawn centered straight ahead at eye level.
+
+### Simplified
+- **English-Only App:** Removed Banglish, Bengali, and Hindi language selectors, phonetic transliteration, and offline translation clutter for a cleaner, simpler English-only experience.
+
 ## 1.1.0 (28 December 2026)
 
 Major real-device VR UX upgrade based on live headset testing!

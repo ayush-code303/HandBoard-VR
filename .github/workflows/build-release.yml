@@ -115,8 +115,8 @@ jobs:
             - Gyroscope-free optical-flow head tracking + automatic hardware sensor fusion
             - On-device bare-hand tracking (MediaPipe) with ghost-hand edge rejection
             - Spatial floating windows, 360°/3D Cinema, Browser, Notes, Calculator, Photos, Clock/Pomodoro, Teleprompter & Live OCR
-            - Floating Air Keyboard with offline Romanized Bangla & Hindi phonetic typing + Voice Input
-            - BladeFlow riverside sunrise katana mini-game with procedural nature audio
+            - Floating Air Keyboard with Voice Input, symbols, haptics & key preview
+            - 3D Air Paint mode, BladeFlow riverside sunrise katana game & procedural nature audio
             - 7 immersive environments, 9:16 recording, thermal guardian & external mouse/keyboard/gamepad support
           files: |
             dist/HandBoardVR-arm64.apk

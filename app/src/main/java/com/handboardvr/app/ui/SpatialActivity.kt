@@ -153,7 +153,7 @@ class SpatialActivity : AppCompatActivity() {
         enableImmersiveFullscreen()
 
         val prefs = HandBoardApp.instance.prefs
-        val strings = AppStrings.get(prefs.language)
+        val strings = AppStrings.default
         lastDisplayRotation = currentDisplayRotation()
 
         headTracker = OpticalHeadTracker(this).apply {
@@ -243,6 +243,7 @@ class SpatialActivity : AppCompatActivity() {
                 if (rot != lastDisplayRotation) {
                     lastDisplayRotation = rot
                     headTracker.displayRotation = rot
+                    renderer.displayRotation = rot
                     cameraPipeline.updateDisplayRotation(rot)
                 }
             }
@@ -353,7 +354,7 @@ class SpatialActivity : AppCompatActivity() {
                     if (!renderer.bladeFlowActive) {
                         val pose = headTracker.getCurrentPose()
                         val modeText = if (prefs.displayMode == DisplayMode.VR_STEREO) "VR" else "2D"
-                        val rotText = if (prefs.cameraRotationOverrideDeg >= 0) "${prefs.cameraRotationOverrideDeg}°" else "Auto"
+                        val rotText = if (prefs.cameraRotationOverrideDeg >= 0) "${prefs.cameraRotationOverrideDeg}°" else "${renderer.lastAppliedCameraDeg}°"
                         val rec = if (screenRecorder.isRecording) " • ●REC" else ""
                         renderer.updateHudText("$modeText • ${pose.sourceLabel} • Cam:$rotText • ${String.format("%.0f", lastFps)}fps$rec")
                     }
@@ -362,6 +363,7 @@ class SpatialActivity : AppCompatActivity() {
             }
         }
         uiHandler.post(tickRunnable!!)
+        uiHandler.postDelayed({ recenterAll() }, 400L)
 
         setContentView(rootFrame)
     }
@@ -669,12 +671,11 @@ class SpatialActivity : AppCompatActivity() {
             ocrReader.recognizeText(
                 bmp,
                 onResult = { txt ->
-                    val bn = ocrReader.translateOffline(txt, SmartOcrReader.TargetLang.BANGLA)
                     runOnUiThread {
                         hub.bodyLines = listOf(
-                            "> ${txt.take(44)}",
-                            "BN: ${bn.take(44)}",
-                            "HI: ${ocrReader.translateOffline(txt, SmartOcrReader.TargetLang.HINDI).take(44)}"
+                            "> OCR Scan Result",
+                            txt.take(44),
+                            if (txt.length > 44) txt.drop(44).take(44) else "Read complete (on-device)"
                         )
                         hub.markDirty()
                     }
@@ -929,12 +930,12 @@ class SpatialActivity : AppCompatActivity() {
             "🥽 Switch Back to Stereoscopic VR Mode" to { switchDisplayMode(DisplayMode.VR_STEREO) },
             "🌐 Spatial Browser (Web & YouTube)" to { openBrowserApp() },
             "🎬 Cinema Player (2D / 360° / 3D SBS)" to { openCinemaApp() },
-            "📝 Notes (Auto-save + Phonetic Typing)" to { openNotesApp() },
+            "📝 Notes (Auto-save + Voice Input)" to { openNotesApp() },
             "🧮 Scientific Calculator" to { openCalculatorApp() },
             "🖼 Photo Gallery Frame" to { openPhotosApp() },
             "⏰ Clock & Pomodoro Timer" to { openClockApp() },
             "📜 Teleprompter (Auto-scroll & Mirror)" to { openTeleprompterApp() },
-            "👁 Smart OCR Reader (ML Kit + Offline Translate)" to { openOcrApp() },
+            "👁 Smart OCR Reader (On-Device ML Kit)" to { openOcrApp() },
             "🌌 Virtual Spaces (7 Environments)" to { openSpacesPicker() },
             "🎨 3D Air Paint" to { closeAppDrawer(); toggleAirPaintPanel(true) },
             "⚔ BladeFlow (Riverside Katana Game)" to { closeAppDrawer(); toggleBladeFlow(true) },
@@ -1028,7 +1029,7 @@ class SpatialActivity : AppCompatActivity() {
     private fun openNotesApp() {
         val prefs = HandBoardApp.instance.prefs
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(headerText("Spatial Notes • Phonetic Bangla/Hindi"))
+        col.addView(headerText("Spatial Notes"))
         val editor = EditText(this).apply {
             setText(prefs.savedNotes)
             setTextColor(Color.WHITE)
@@ -1153,18 +1154,13 @@ class SpatialActivity : AppCompatActivity() {
 
     private fun openOcrApp() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(headerText("Smart OCR Reader (ML Kit + Offline Translate)"))
+        col.addView(headerText("Smart OCR Reader (On-Device ML Kit)"))
         val resultView = TextView(this).apply {
             text = "Point the back camera at English text and press Scan."
             setTextColor(Color.WHITE)
             textSize = 18f
             setPadding(16, 16, 16, 16)
             setBackgroundColor(Color.parseColor("#0F172A"))
-        }
-        val translatedView = TextView(this).apply {
-            setTextColor(Color.parseColor("#34D399"))
-            textSize = 20f
-            setPadding(16, 12, 16, 12)
         }
         var lastText = ""
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -1174,25 +1170,24 @@ class SpatialActivity : AppCompatActivity() {
                     bmp,
                     onResult = { txt ->
                         lastText = txt
-                        runOnUiThread {
-                            resultView.text = txt
-                            translatedView.text = "BN: ${ocrReader.translateOffline(txt, SmartOcrReader.TargetLang.BANGLA)}"
-                        }
+                        runOnUiThread { resultView.text = txt }
                     },
                     onError = { err -> runOnUiThread { resultView.text = err } }
                 )
             }
             cameraPipeline.captureOcrBitmap = true
         })
-        bar.addView(smallBtn("HI Translate") {
-            if (lastText.isNotEmpty()) translatedView.text = "HI: ${ocrReader.translateOffline(lastText, SmartOcrReader.TargetLang.HINDI)}"
-        })
         bar.addView(smallBtn("Speak") {
             if (lastText.isNotEmpty()) tts?.speak(lastText, TextToSpeech.QUEUE_FLUSH, null, "ocr")
         })
+        bar.addView(smallBtn("Save to Notes") {
+            if (lastText.isNotEmpty()) {
+                HandBoardApp.instance.prefs.savedNotes += "\n\n$lastText"
+                toast("Saved to Notes")
+            }
+        })
         col.addView(bar)
         col.addView(resultView)
-        col.addView(translatedView)
         showAppDrawer(col)
     }
 
@@ -1354,7 +1349,9 @@ class SpatialActivity : AppCompatActivity() {
         super.onResume()
         enableImmersiveFullscreen()
         glView.onResume()
-        headTracker.displayRotation = currentDisplayRotation()
+        val rot = currentDisplayRotation()
+        headTracker.displayRotation = rot
+        renderer.displayRotation = rot
         headTracker.start()
         windowManager.recoverAllSurfaces()
     }

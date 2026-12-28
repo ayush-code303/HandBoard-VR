@@ -9,7 +9,6 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
@@ -17,10 +16,9 @@ import android.widget.TextView
 import com.handboardvr.app.audio.SpatialAudioEngine
 
 /**
- * Floating 3D-styled Air Keyboard overlay with:
- * - Raised keycap animations & oversized key preview popup
- * - Haptic vibration & synthesized mechanical click sound
- * - English QWERTY, Phonetic Bangla/Hindi modes, Symbols, and Voice Typing button
+ * Floating English Air Keyboard overlay with raised keycap animations,
+ * oversized key preview banner, haptic vibration, synthesized mechanical click audio,
+ * symbols mode, and voice typing.
  */
 class AirKeyboardView(
     context: Context,
@@ -32,15 +30,12 @@ class AirKeyboardView(
     private val onClose: () -> Unit
 ) : LinearLayout(context) {
 
-    var phoneticScript: PhoneticEngine.PhoneticScript = PhoneticEngine.PhoneticScript.OFF
     var hapticsEnabled: Boolean = true
-    private var wordBuffer = StringBuilder()
     private var shifted = false
     private var symbolsMode = false
 
     private val previewBanner: TextView
     private val rowsContainer: LinearLayout
-    private val modeLabel: TextView
 
     private val vibrator: Vibrator? by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -61,7 +56,6 @@ class AirKeyboardView(
             setStroke(2, Color.argb(170, 56, 189, 248))
         }
 
-        // Top bar: key preview + language mode switcher + close
         val header = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -73,27 +67,6 @@ class AirKeyboardView(
             textSize = 16f
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         }
-        modeLabel = TextView(context).apply {
-            text = "EN"
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            setPadding(18, 8, 18, 8)
-            background = pillBg(Color.argb(210, 99, 102, 241))
-            setOnClickListener {
-                phoneticScript = when (phoneticScript) {
-                    PhoneticEngine.PhoneticScript.OFF -> PhoneticEngine.PhoneticScript.BANGLA
-                    PhoneticEngine.PhoneticScript.BANGLA -> PhoneticEngine.PhoneticScript.HINDI
-                    PhoneticEngine.PhoneticScript.HINDI -> PhoneticEngine.PhoneticScript.OFF
-                }
-                wordBuffer.clear()
-                text = when (phoneticScript) {
-                    PhoneticEngine.PhoneticScript.OFF -> "EN"
-                    PhoneticEngine.PhoneticScript.BANGLA -> "BN Phonetic"
-                    PhoneticEngine.PhoneticScript.HINDI -> "HI Phonetic"
-                }
-                previewBanner.text = "Mode: $text"
-            }
-        }
         val closeBtn = TextView(context).apply {
             text = "✕"
             setTextColor(Color.rgb(248, 113, 113))
@@ -102,7 +75,6 @@ class AirKeyboardView(
             setOnClickListener { onClose() }
         }
         header.addView(previewBanner)
-        header.addView(modeLabel)
         header.addView(closeBtn)
         addView(header)
 
@@ -137,13 +109,11 @@ class AirKeyboardView(
             }
             for (k in row) {
                 val label = if (shifted && k.length == 1 && k[0].isLetter()) k.uppercase() else k
-                val btn = createKeyButton(label, 1f) { handleKeyPress(label) }
-                rowLayout.addView(btn)
+                rowLayout.addView(createKeyButton(label, 1f) { handleKeyPress(label) })
             }
             rowsContainer.addView(rowLayout)
         }
 
-        // Bottom control row
         val bottomRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER
@@ -158,10 +128,10 @@ class AirKeyboardView(
             onVoiceClick()
         })
         bottomRow.addView(createKeyButton("Space", 3.6f) {
-            handleSpace()
+            triggerFeedback("Space")
+            onTextCommit(" ")
         })
         bottomRow.addView(createKeyButton("↵ Enter", 1.6f) {
-            flushPhoneticBuffer()
             triggerFeedback("Enter")
             onEnter()
         })
@@ -212,38 +182,17 @@ class AirKeyboardView(
                 rebuildKeys()
             }
             "⌫" -> {
-                if (wordBuffer.isNotEmpty()) wordBuffer.deleteCharAt(wordBuffer.length - 1)
                 triggerFeedback("⌫")
                 onBackspace()
             }
             else -> {
                 triggerFeedback(label)
-                if (phoneticScript == PhoneticEngine.PhoneticScript.OFF) {
-                    onTextCommit(label)
-                } else {
-                    wordBuffer.append(label)
-                    val preview = PhoneticEngine.transliterate(wordBuffer.toString(), phoneticScript)
-                    previewBanner.text = "${wordBuffer}  →  $preview"
-                }
+                onTextCommit(label)
                 if (shifted) {
                     shifted = false
                     rebuildKeys()
                 }
             }
-        }
-    }
-
-    private fun handleSpace() {
-        flushPhoneticBuffer()
-        triggerFeedback("Space")
-        onTextCommit(" ")
-    }
-
-    private fun flushPhoneticBuffer() {
-        if (wordBuffer.isNotEmpty()) {
-            val out = PhoneticEngine.transliterate(wordBuffer.toString(), phoneticScript)
-            onTextCommit(out)
-            wordBuffer.clear()
         }
     }
 
@@ -268,11 +217,5 @@ class AirKeyboardView(
         cornerRadius = 14f
         setColor(if (pressed) Color.rgb(56, 189, 248) else Color.rgb(26, 38, 64))
         setStroke(1, if (pressed) Color.WHITE else Color.argb(120, 148, 163, 184))
-    }
-
-    private fun pillBg(color: Int): GradientDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = 999f
-        setColor(color)
     }
 }

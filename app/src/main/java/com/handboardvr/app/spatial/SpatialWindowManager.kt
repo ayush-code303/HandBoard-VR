@@ -76,10 +76,10 @@ class SpatialWindowManager {
                 focused = false
             ).apply {
                 bodyLines = listOf(
-                    "> Phonetic Bangla & Hindi Ready",
-                    "Write \"ami valo asi\" → আমি ভালো আছি",
-                    "Live ML Kit OCR scans camera view",
-                    "Auto-saved locally on device"
+                    "> Smart Notes & Live OCR",
+                    "Point camera at text and scan live",
+                    "Read aloud or save straight to Notes",
+                    "Auto-saved privately on device"
                 )
                 buttons = listOf(
                     SpatialPanelButton("win:open_ocr", "Scan OCR", 0.06f, 0.70f, 0.48f, 0.86f, true),

@@ -19,7 +19,7 @@
   <img src="https://img.shields.io/github/v/release/ayush-code303/HandBoard-VR?style=flat-square&color=38BDF8&label=Release" alt="Latest Release">
 </p>
 
-**HandBoard VR** is a free, open-source spatial VR & mixed-reality platform that turns any ordinary Android phone into a bare-hand-controlled headset. Float browser windows, watch 360°/3D cinema, type in the air with phonetic Bangla & Hindi support, scan text live with on-device OCR, and play **BladeFlow** — **with zero controllers and even without a gyroscope**.
+**HandBoard VR** is a free, open-source spatial VR & mixed-reality platform that turns any ordinary Android phone into a bare-hand-controlled headset. Float browser windows, watch 360°/3D cinema, type in the air, draw in 3D with Air Paint, scan text live with on-device OCR, and play **BladeFlow** — **with zero controllers and even without a gyroscope**.
 
 <p align="center">
   <img src="docs/images/spatial-menu.jpg" alt="HandBoard VR floating spatial windows and Air Keyboard in mixed reality" width="92%">
@@ -30,25 +30,26 @@
 ## ✨ Features
 
 - **Bare-Hand Tracking (On-Device)** — Powered by Google MediaPipe Hand Landmarker running locally on your back camera. Includes hysteresis pinch detection and an **edge-clip ghost-hand rejection filter** so half-visible hands never trigger accidental clicks.
-- **Gyro-Free Head Tracking + Sensor Fusion** — Works on budget phones with **no gyroscope** using perimeter block-matching optical flow (so hand movement in the center never drags your view). Automatically fuses with hardware `ROTATION_VECTOR` / gyroscope when available.
+- **Gyro-Free Head Tracking + Sensor Fusion** — Works on budget phones with **no gyroscope** using perimeter block-matching optical flow (so hand movement in the center never drags your view). Automatically fuses with `GAME_ROTATION_VECTOR` / gyroscope remapped for upright landscape VR.
 - **Dual Display Modes** — Full stereoscopic VR (IPD offset, Brown-Conrady barrel distortion, RCAS-style image sharpening) **plus** single-screen **Handheld Mode** for testing without a headset.
-- **Floating 3D Spatial Windows** — Dark-glass panels with slab thickness, drop shadows, curved anti-glare view, depth positioning (**0.7 m – 30 m**), and **World-Locked vs. Head-Follow** pinning.
+- **Floating 3D Spatial Windows & Stereoscopic Dock** — Dark-glass panels with slab thickness, drop shadows, curved anti-glare view, depth positioning (**0.7 m – 30 m**), and **World-Locked vs. Head-Follow** pinning. All VR menus and the floating dock render in **both eyes**.
 - **8 Built-in Spatial Apps:**
   - 🌐 **Spatial Browser** — Full WebView with YouTube quick launch, URL bar, and desktop view
   - 🎬 **Cinema Player** — Local videos & streams with **auto 2D / 360° Equirectangular / SBS 3D / OU 3D** layout detection
-  - 📝 **Notes** — Persistent auto-saving notes with phonetic typing & voice input
+  - 📝 **Notes** — Persistent auto-saving notes with voice input
   - 🧮 **Scientific Calculator** — Full recursive-descent evaluator (`+ - * / ^ %`, `sqrt`, `sin`, `cos`, `tan`, `π`)
   - 🖼 **Photo Frame** — Load local gallery photos into floating glass frames
   - ⏰ **Clock & Pomodoro** — Ambient floating clock and focus timer
   - 📜 **Teleprompter** — Auto-scrolling script reader with font scaling and mirror mode
-  - 👁 **Smart OCR Reader** — On-device Google **ML Kit** text recognition, instant offline **EN → Bangla / Hindi / Spanish** translation, TTS read-aloud, and send-to-Notes
-- **Floating Air Keyboard** — Raised keycap animation, oversized key preview, haptic vibration, synthesized mechanical click audio, Voice Typing, and offline **Romanized Bangla** (`"ami valo asi"` → `আমি ভালো আছি`) & **Hindi** (`"namaste"` → `नमस्ते`) phonetic typing.
-- **⚔ BladeFlow Mini-Game** — Slice glowing directional cubes with a cyan energy katana beside a golden sunrise river. Features split-half physics, combos, beginner tutorial, **exposure-locked transitions** (no sudden brightness flash), and **100% procedural ambient nature audio** (stream, breeze, birdsong).
-- **7 Virtual Environments (Spaces)** — Switch instantly between Passthrough Room, Starry Observatory, Sunrise Lake, Snowy Pines, Sunset Dunes, Dark Cinema Hall, and Minimal Focus Studio.
+  - 👁 **Smart OCR Reader** — On-device Google **ML Kit** English text recognition, TTS read-aloud, and send-to-Notes
+- **Floating Air Keyboard** — Raised keycap animation, oversized key preview, haptic vibration, synthesized mechanical click audio, symbols mode, and Voice Typing.
+- **🎨 3D Air Paint** — Draw glowing neon ribbons right in mid-air inside your room or virtual Space (`Cyan`, `Coral`, `Emerald`, `Amber`, Undo & Clear).
+- **⚔ BladeFlow Mini-Game** — Slice glowing directional cubes with a cyan energy katana beside a golden sunrise river. Features split-half physics, combos, beginner tutorial, **exposure-locked transitions**, and **100% procedural ambient nature audio**.
+- **7 Virtual Environments + Mixed Reality Blend** — Switch or smoothly blend (`0% / 50% / 100%`) between Passthrough Room, Starry Observatory, Sunrise Lake, Snowy Pines, Sunset Dunes, Dark Cinema Hall, and Minimal Focus Studio.
 - **External Mouse, Keyboard & Gamepad** — Full Bluetooth/USB support with automatic hand-tracking pause to save battery and reduce heat.
 - **Thermal & Battery Guardian** — Monitors device temperature and OS thermal state, smoothly lowering background sensor rate instead of jumping viewport resolution, plus idle-head power saving.
 - **9:16 Vertical & 16:9 Recording** — Save session clips in upright social format or widescreen MP4 (`Movies/HandBoardVR`).
-- **Multilingual UI & Diagnostics** — Switch between **English**, **Banglish**, and **বাংলা (Bangla)**; includes Auto-Align Lens Calibration, interactive tutorial, and 1-tap Markdown **Device Diagnostics** export.
+- **Simple English UI & Diagnostics** — Clean English-only interface with Auto-Align Lens Calibration, VR viewer presets, interactive tutorial, and 1-tap Markdown **Device Diagnostics** export.
 
 ---
 
@@ -127,14 +128,14 @@ HandBoard-VR/
     ├── gl/            # ShaderProgram, SpatialRenderer (GLES 3.0 stereo + spaces + BladeFlow)
     ├── spatial/       # SpatialWindow & SpatialWindowManager (world-lock, depth, recovery)
     ├── apps/          # CalculatorEvaluator, SmartOcrReader, CinemaLayoutDetector
-    ├── keyboard/      # PhoneticEngine (EN/BN/HI) & AirKeyboardView
-    ├── game/          # BladeFlowEngine (slicing physics, combos, tutorial)
+    ├── keyboard/      # AirKeyboardView (English + symbols + voice typing)
+    ├── game/          # BladeFlowEngine & AirPaintEngine
     ├── audio/         # SpatialAudioEngine (procedural nature & FX synth)
     ├── recording/     # ScreenRecorder (9:16 & 16:9 session capture)
     ├── input/         # ExternalInputManager (mouse, keyboard, gamepad)
     ├── net/           # DesktopStreamClient (modular future companion interface)
     ├── diagnostics/   # DeviceDiagnostics Markdown exporter
-    ├── i18n/          # English, Banglish & বাংলা strings
+    ├── i18n/          # Clean English UI strings
     └── ui/            # Launcher, Spatial, Calibration, Tutorial, Settings & Diagnostics Activities
 ```
 

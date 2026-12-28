@@ -32,27 +32,15 @@ class GazeAndCameraOrientationTest {
     }
 
     @Test
-    fun cameraRotationAutoAppliesOnlyMissingDelta() {
-        val identity = floatArrayOf(
-            1f, 0f, 0f, 0f,
-            0f, 1f, 0f, 0f,
-            0f, 0f, 1f, 0f,
-            0f, 0f, 0f, 1f
-        )
-        assertEquals(90, SpatialRenderer.resolveCameraRotationDeg(identity, 90, -1))
-        assertEquals(270, SpatialRenderer.resolveCameraRotationDeg(identity, 270, -1))
-
-        // Matrix already rotated 90° should not double-rotate in Auto mode
-        val rotated90 = floatArrayOf(
-            0f, 1f, 0f, 0f,
-            -1f, 0f, 0f, 0f,
-            0f, 0f, 1f, 0f,
-            0f, 0f, 0f, 1f
-        )
-        assertEquals(0, SpatialRenderer.resolveCameraRotationDeg(rotated90, 90, -1))
+    fun cameraRotationDefaultsUprightForLandscape() {
+        assertEquals(270, SpatialRenderer.resolveCameraRotationDeg(Surface.ROTATION_90, 0, -1))
+        assertEquals(90, SpatialRenderer.resolveCameraRotationDeg(Surface.ROTATION_270, 0, -1))
+        assertEquals(180, SpatialRenderer.resolveCameraRotationDeg(Surface.ROTATION_180, 0, -1))
+        assertEquals(0, SpatialRenderer.resolveCameraRotationDeg(Surface.ROTATION_0, 0, -1))
 
         // Explicit user override always wins
-        assertEquals(180, SpatialRenderer.resolveCameraRotationDeg(rotated90, 90, 180))
+        assertEquals(180, SpatialRenderer.resolveCameraRotationDeg(Surface.ROTATION_90, 0, 180))
+        assertEquals(0, SpatialRenderer.resolveCameraRotationDeg(Surface.ROTATION_90, 0, 0))
     }
 
     @Test
