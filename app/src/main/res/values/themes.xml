@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.HandBoardVR" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/accent_cyan</item>
+        <item name="colorSecondary">@color/accent_indigo</item>
+        <item name="android:colorBackground">@color/bg_midnight</item>
+        <item name="colorSurface">@color/bg_surface</item>
+        <item name="android:statusBarColor">@color/bg_midnight</item>
+        <item name="android:navigationBarColor">@color/bg_midnight</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="Theme.HandBoardVR.Fullscreen" parent="Theme.HandBoardVR">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:keepScreenOn">true</item>
+    </style>
+</resources>

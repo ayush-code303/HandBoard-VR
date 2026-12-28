@@ -1,0 +1,36 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized VR headset visor frame -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="4.2"
+        android:strokeLineJoin="round"
+        android:pathData="M24,42 C24,35 30,31 38,31 L70,31 C78,31 84,35 84,42 L84,60 C84,67 78,72 70,72 L62,72 C58,72 56,64 54,64 C52,64 50,72 46,72 L38,72 C30,72 24,67 24,60 Z" />
+    <!-- Inner subtle glowing lenses + hand-tracking triad nodes -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M39,52m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
+    <path
+        android:fillColor="#818CF8"
+        android:pathData="M69,52m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M45,52 L63,52" />
+    <!-- Spatial hand tracking arc below visor -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#818CF8"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:pathData="M36,80 C44,86 64,86 72,80" />
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M54,84m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" />
+</vector>

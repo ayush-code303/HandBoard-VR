@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HandBoard VR</string>
+    <string name="tagline">Open-Source Spatial Mobile VR</string>
+    <string name="btn_enter_vr">Enter VR Mode</string>
+    <string name="btn_handheld">Handheld Mode</string>
+    <string name="btn_bladeflow">Play BladeFlow</string>
+    <string name="btn_calibrate">Lens Calibration</string>
+    <string name="btn_tutorial">Interactive Tutorial</string>
+    <string name="btn_settings">Settings</string>
+    <string name="btn_diagnostics">Device Diagnostics</string>
+    <string name="permission_camera_rationale">HandBoard VR uses your back camera strictly on-device for passthrough, optical head tracking (no gyroscope needed), bare-hand tracking, and live OCR.</string>
+</resources>

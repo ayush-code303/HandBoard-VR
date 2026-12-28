@@ -1,0 +1,31 @@
+name: Device Compatibility Report
+description: Share how HandBoard VR performs on your Android phone
+title: "[Device]: "
+labels: ["device-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tip: Open **HandBoard VR → Device Diagnostics → Copy Markdown Report** and paste it below!
+  - type: input
+    id: device
+    attributes:
+      label: Phone Model & Chipset
+      placeholder: "e.g., Pixel 7a (Tensor G2) / Galaxy S20 FE / Redmi Note 12"
+    validations:
+      required: true
+  - type: dropdown
+    id: gyro
+    attributes:
+      label: Does your phone have a hardware gyroscope?
+      options:
+        - "Yes"
+        - "No (Optical Flow mode)"
+        - "Not sure"
+  - type: textarea
+    id: details
+    attributes:
+      label: Diagnostics Report & Notes
+      placeholder: Paste your diagnostics report, FPS, headset model, and any issues noticed...
+    validations:
+      required: true

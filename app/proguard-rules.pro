@@ -1,0 +1,5 @@
+-keep class com.google.mediapipe.** { *; }
+-keep class com.google.mlkit.** { *; }
+-keep class com.handboardvr.app.** { *; }
+-dontwarn com.google.mediapipe.**
+-dontwarn com.google.mlkit.**
