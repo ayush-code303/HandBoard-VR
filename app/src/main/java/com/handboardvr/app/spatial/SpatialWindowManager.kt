@@ -7,77 +7,172 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Manages floating 3D windows: spawning, focus, ray-picking, grab-and-move,
- * depth push/pull (0.7m – 30m), world-locked vs head-follow anchoring,
- * and blank-surface auto-recovery on resume.
+ * Manages the entire stereoscopic 3D workspace:
+ * - Centered Hub window directly in front of the user on launch
+ * - Side Browser & Notes companion panels
+ * - Floating 3D Stereoscopic Dock (replaces unusable single-screen 2D dock in VR mode!)
+ * - Gaze ray picking against BOTH windows and individual buttons inside them
  */
 class SpatialWindowManager {
     private val windows = mutableListOf<SpatialWindow>()
-    var grabbedWindowId: String? = null
-        private set
 
     fun initializeDefaultWorkspace() {
         windows.clear()
+
+        // Left companion panel
         windows.add(
             SpatialWindow(
                 id = "browser",
                 appType = SpatialAppType.BROWSER,
                 title = "Spatial Browser",
-                position = Vec3(-1.35f, 1.62f, -2.5f),
-                yawDeg = 18f,
+                position = Vec3(-1.62f, 1.66f, -2.55f),
+                yawDeg = 28f,
+                width = 1.38f,
+                height = 0.88f,
                 curved = true,
                 focused = false
             ).apply {
                 bodyLines = listOf(
-                    "> Ready for Web & YouTube",
-                    "Tap toolbar to open full Browser",
-                    "Supports desktop & curved view",
-                    "Scroll with pinch & vertical drag"
+                    "> Web & YouTube Ready",
+                    "Gaze a button or pinch to select",
+                    "Switch to 2D Edit for full keyboard",
+                    "Supports curved anti-glare screen"
+                )
+                buttons = listOf(
+                    SpatialPanelButton("win:open_browser_2d", "Open 2D Web", 0.06f, 0.70f, 0.48f, 0.86f, true),
+                    SpatialPanelButton("win:toggle_pin:browser", "Pin / Follow", 0.52f, 0.70f, 0.94f, 0.86f)
                 )
             }
         )
+
+        // Center primary interactive VR Hub (dead-center on launch!)
         windows.add(
             SpatialWindow(
                 id = "hub",
                 appType = SpatialAppType.LAUNCHER,
                 title = "HandBoard VR Hub",
-                position = Vec3(0f, 1.62f, -2.2f),
+                position = Vec3(0f, 1.68f, -2.35f),
                 yawDeg = 0f,
+                width = 1.56f,
+                height = 0.96f,
                 curved = false,
                 focused = true
             ).apply {
-                bodyLines = listOf(
-                    "> Gyro-Free Head Tracking Active",
-                    "Look to aim • Pinch to click",
-                    "Hold bottom bar to move or push",
-                    "Switch Spaces, Play BladeFlow,",
-                    "or open live OCR & Air Keyboard"
-                )
+                showHubContent("Stereo VR Ready • No Controller Needed")
             }
         )
+
+        // Right companion panel
         windows.add(
             SpatialWindow(
                 id = "notes",
                 appType = SpatialAppType.NOTES,
-                title = "Notes & Clock",
-                position = Vec3(1.35f, 1.62f, -2.5f),
-                yawDeg = -18f,
+                title = "Notes & OCR",
+                position = Vec3(1.62f, 1.66f, -2.55f),
+                yawDeg = -28f,
+                width = 1.38f,
+                height = 0.88f,
                 curved = true,
                 focused = false
             ).apply {
                 bodyLines = listOf(
-                    "> Phonetic Bangla Typing Ready",
-                    "Write \"ami valo asi\" -> আমি ভালো আছি",
-                    "Auto-saved on device",
-                    "Pin to room or follow you"
+                    "> Phonetic Bangla & Hindi Ready",
+                    "Write \"ami valo asi\" → আমি ভালো আছি",
+                    "Live ML Kit OCR scans camera view",
+                    "Auto-saved locally on device"
+                )
+                buttons = listOf(
+                    SpatialPanelButton("win:open_ocr", "Scan OCR", 0.06f, 0.70f, 0.48f, 0.86f, true),
+                    SpatialPanelButton("win:open_notes_2d", "Edit Notes", 0.52f, 0.70f, 0.94f, 0.86f)
                 )
             }
         )
+
+        // TRUE STEREOSCOPIC 3D FLOATING DOCK (rendered in BOTH eyes inside OpenGL ES!)
+        windows.add(
+            SpatialWindow(
+                id = "dock",
+                appType = SpatialAppType.DOCK,
+                title = "Dock",
+                position = Vec3(0f, 1.00f, -2.18f),
+                yawDeg = 0f,
+                width = 1.88f,
+                height = 0.42f,
+                curved = false,
+                worldLocked = true,
+                focused = true,
+                bitmapWidth = 1024,
+                bitmapHeight = 228
+            ).apply {
+                compactDockStyle = true
+                buttons = makeDockButtons()
+            }
+        )
+    }
+
+    private fun makeDockButtons(): List<SpatialPanelButton> {
+        val row1 = listOf(
+            "dock:menu" to "Menu",
+            "dock:spaces" to "Spaces",
+            "dock:paint" to "Air Paint",
+            "dock:bladeflow" to "BladeFlow",
+            "dock:calc" to "Calc",
+            "dock:clock" to "Clock"
+        )
+        val row2 = listOf(
+            "dock:ocr" to "OCR",
+            "dock:cam_rot" to "Cam ↻90°",
+            "dock:blend" to "MR Blend",
+            "dock:recenter" to "Recenter",
+            "dock:mono" to "2D Mode",
+            "dock:exit" to "Exit"
+        )
+        val list = mutableListOf<SpatialPanelButton>()
+        val cols = 6
+        val padX = 0.02f
+        val gapX = 0.012f
+        val cellW = (1f - padX * 2f - gapX * (cols - 1)) / cols
+        row1.forEachIndexed { i, (id, label) ->
+            val u0 = padX + i * (cellW + gapX)
+            list.add(SpatialPanelButton(id, label, u0, 0.08f, u0 + cellW, 0.46f, accent = (i == 0)))
+        }
+        row2.forEachIndexed { i, (id, label) ->
+            val u0 = padX + i * (cellW + gapX)
+            list.add(SpatialPanelButton(id, label, u0, 0.54f, u0 + cellW, 0.92f, accent = (id == "dock:exit")))
+        }
+        return list
+    }
+
+    fun SpatialWindow.showHubContent(statusLine: String) {
+        title = "HandBoard VR Hub"
+        bodyLines = listOf(
+            "> $statusLine",
+            "Aim with your head • Hold gaze to click",
+            "Or pinch thumb+index / tap / Vol+"
+        )
+        buttons = listOf(
+            SpatialPanelButton("hub:spaces", "Spaces", 0.04f, 0.48f, 0.32f, 0.66f, true),
+            SpatialPanelButton("hub:bladeflow", "BladeFlow", 0.36f, 0.48f, 0.64f, 0.66f, true),
+            SpatialPanelButton("hub:paint", "Air Paint", 0.68f, 0.48f, 0.96f, 0.66f, true),
+            SpatialPanelButton("hub:calc", "Calculator", 0.04f, 0.70f, 0.32f, 0.88f),
+            SpatialPanelButton("hub:settings", "VR Settings", 0.36f, 0.70f, 0.64f, 0.88f),
+            SpatialPanelButton("hub:cam_rot", "Rotate Cam", 0.68f, 0.70f, 0.96f, 0.88f)
+        )
+        markDirty()
+    }
+
+    fun showHubPanel(statusLine: String) {
+        getById("hub")?.showHubContent(statusLine)
     }
 
     fun getAll(): List<SpatialWindow> = synchronized(windows) { windows.toList() }
 
     fun getById(id: String): SpatialWindow? = synchronized(windows) { windows.find { it.id == id } }
+
+    fun setSidePanelsVisible(visible: Boolean) {
+        getById("browser")?.apply { this.visible = visible; markDirty() }
+        getById("notes")?.apply { this.visible = visible; markDirty() }
+    }
 
     fun updateFollowWindows(headYawRad: Float, headPitchRad: Float) {
         val dir = Math3D.directionFromAngles(headYawRad, headPitchRad)
@@ -128,6 +223,15 @@ class SpatialWindowManager {
         return if (bestWin != null && bestHit != null) bestWin!! to bestHit!! else null
     }
 
+    fun updateHoveredButton(windowId: String?, buttonId: String?) {
+        synchronized(windows) {
+            for (win in windows) {
+                val target = if (win.id == windowId) buttonId else null
+                win.hoveredButtonId = target
+            }
+        }
+    }
+
     fun focusWindow(id: String) {
         synchronized(windows) {
             for (win in windows) {
@@ -161,26 +265,27 @@ class SpatialWindowManager {
     }
 
     fun recenterAroundUser(headYawRad: Float) {
-        val baseDist = 2.4f
-        val offsets = listOf(-32f, 0f, 32f)
         synchronized(windows) {
-            windows.forEachIndexed { idx, win ->
-                val spreadDeg = offsets.getOrElse(idx) { 0f }
-                val angle = headYawRad + Math.toRadians(spreadDeg.toDouble()).toFloat()
-                win.position = Vec3(
-                    x = sin(angle) * baseDist,
-                    y = 1.62f,
-                    z = -cos(angle) * baseDist
-                )
+            val dock = windows.find { it.id == "dock" }
+            val hub = windows.find { it.id == "hub" }
+            val browser = windows.find { it.id == "browser" }
+            val notes = windows.find { it.id == "notes" }
+
+            fun place(win: SpatialWindow?, offsetDeg: Float, dist: Float, heightY: Float) {
+                win ?: return
+                val angle = headYawRad + Math.toRadians(offsetDeg.toDouble()).toFloat()
+                win.position = Vec3(sin(angle) * dist, heightY, -cos(angle) * dist)
                 win.yawDeg = -Math.toDegrees(angle.toDouble()).toFloat()
                 win.markDirty()
             }
+
+            place(hub, 0f, 2.35f, 1.68f)
+            place(dock, 0f, 2.18f, 1.00f)
+            place(browser, -36f, 2.55f, 1.66f)
+            place(notes, 36f, 2.55f, 1.66f)
         }
     }
 
-    /**
-     * Marks all window snapshots dirty after activity resume to prevent blank GL textures.
-     */
     fun recoverAllSurfaces() {
         synchronized(windows) {
             for (win in windows) win.markDirty()

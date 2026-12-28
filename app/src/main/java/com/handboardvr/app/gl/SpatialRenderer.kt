@@ -14,6 +14,7 @@ import android.opengl.Matrix
 import com.handboardvr.app.core.DisplayMode
 import com.handboardvr.app.core.SpaceEnvironment
 import com.handboardvr.app.core.Vec3
+import com.handboardvr.app.game.AirPaintEngine
 import com.handboardvr.app.game.BladeFlowEngine
 import com.handboardvr.app.spatial.SpatialWindow
 import com.handboardvr.app.tracking.HandState
@@ -24,37 +25,50 @@ import java.nio.FloatBuffer
 import java.util.concurrent.atomic.AtomicInteger
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
  * Dual-mode OpenGL ES 3.0 spatial VR renderer:
  * - Stereoscopic side-by-side VR with IPD offset, Brown-Conrady barrel distortion & RCAS sharpening
- * - Single-screen handheld monoscopic mode
- * - Back-camera OES passthrough OR 6 procedural 360° virtual Spaces with standing-height floor grid
- * - Rounded floating 3D panels with slab thickness, drop shadows & matte curved shading
- * - Real-time hand skeleton wireframe & glowing pinch reticle
- * - Full BladeFlow riverside sunrise block-cutting mini-game render path
+ * - Upright, aspect-correct back-camera passthrough with automatic + manual 90° rotation fix
+ * - Mixed Reality immersion blend (0% room -> 50% MR blend -> 100% virtual Space)
+ * - Floating 3D stereoscopic windows & dock rendered in BOTH eyes
+ * - Glowing radial Gaze-Dwell progress ring around the reticle (works with zero controller!)
+ * - 3D Air Paint glowing neon ribbons + BladeFlow riverside katana game
  */
 class SpatialRenderer(
     private val headPoseProvider: () -> HeadPose,
     private val handStateProvider: () -> HandState,
     private val windowsProvider: () -> List<SpatialWindow>,
     private val bladeFlowProvider: () -> BladeFlowEngine,
+    private val airPaintProvider: () -> AirPaintEngine,
     private val onSurfaceTextureReady: (SurfaceTexture) -> Unit,
     private val onFrameStats: (fps: Float) -> Unit
 ) : GLSurfaceView.Renderer {
 
     @Volatile var displayMode: DisplayMode = DisplayMode.VR_STEREO
     @Volatile var environment: SpaceEnvironment = SpaceEnvironment.PASSTHROUGH
+    @Volatile var immersionBlend: Float = 0.0f
     @Volatile var ipdOffset: Float = 0.0f
     @Volatile var distortionK1: Float = 0.22f
     @Volatile var distortionK2: Float = 0.06f
     @Volatile var sharpeningEnabled: Boolean = true
     @Volatile var bladeFlowActive: Boolean = false
+    @Volatile var airPaintActive: Boolean = false
     @Volatile var calibrationMode: Boolean = false
     @Volatile var gazeActive: Boolean = true
     @Volatile var reticleHighlight: Boolean = false
+    @Volatile var gazeDwellProgress: Float = 0f
+
+    // Camera orientation & aspect correction
+    @Volatile var cameraRelativeRotationDeg: Int = 0
+    @Volatile var cameraRotationOverrideDeg: Int = -1 // -1 = Auto
+    @Volatile var cameraBufferWidth: Int = 1280
+    @Volatile var cameraBufferHeight: Int = 720
 
     private var surfaceWidth = 1280
     private var surfaceHeight = 720
@@ -80,16 +94,15 @@ class SpatialRenderer(
     private val mvpMatrix = FloatArray(16)
     private val vpMatrix = FloatArray(16)
 
-    // Offscreen bitmap texture cache for spatial panels
     private val windowTexIds = mutableMapOf<String, Int>()
     private val windowTexDirty = mutableSetOf<String>()
 
     private var startTimeNs = System.nanoTime()
-    private var frameCounter = AtomicInteger(0)
+    private val frameCounter = AtomicInteger(0)
     private var lastFpsCheckNs = System.nanoTime()
 
     private var hudOverlayTexId = 0
-    private val hudBitmap = Bitmap.createBitmap(512, 128, Bitmap.Config.ARGB_8888)
+    private val hudBitmap = Bitmap.createBitmap(640, 128, Bitmap.Config.ARGB_8888)
     private val hudCanvas = Canvas(hudBitmap)
     private val hudPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var hudDirty = true
@@ -117,7 +130,7 @@ class SpatialRenderer(
                  0.5f,  0.5f, 0f, 1f, 0f
             )
         )
-        lineBuf = ByteBuffer.allocateDirect(256 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        lineBuf = ByteBuffer.allocateDirect(512 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
         initShaders()
         initCameraTexture()
@@ -181,6 +194,7 @@ class SpatialRenderer(
 
             renderEye(
                 eyeSign = eyeSign,
+                eyeWidth = eyeWidth,
                 ipdShift = ipdShift,
                 aspect = aspect,
                 pose = pose,
@@ -193,6 +207,7 @@ class SpatialRenderer(
 
     private fun renderEye(
         eyeSign: Float,
+        eyeWidth: Int,
         ipdShift: Float,
         aspect: Float,
         pose: HeadPose,
@@ -200,21 +215,25 @@ class SpatialRenderer(
         timeSec: Float,
         applyBarrel: Boolean
     ) {
-        // Background: Passthrough camera OR procedural 360° Space OR BladeFlow sunrise river
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
-        if (!bladeFlowActive && environment == SpaceEnvironment.PASSTHROUGH) {
-            drawCameraBackground(eyeSign, applyBarrel)
+
+        if (bladeFlowActive) {
+            drawProceduralSpace(SpaceEnvironment.SUNRISE_LAKE.ordinal, pose.yawRad, pose.pitchRad, timeSec, applyBarrel, 1.0f)
         } else {
-            val envIndex = if (bladeFlowActive) SpaceEnvironment.SUNRISE_LAKE.ordinal else environment.ordinal
-            drawProceduralSpace(envIndex, pose.yawRad, pose.pitchRad, timeSec, applyBarrel)
+            val blend = if (environment == SpaceEnvironment.PASSTHROUGH) 0f else immersionBlend.coerceIn(0f, 1f)
+            if (blend < 0.99f) {
+                drawCameraBackground(eyeSign, eyeWidth, applyBarrel)
+            }
+            if (environment != SpaceEnvironment.PASSTHROUGH && blend > 0.01f) {
+                drawProceduralSpace(environment.ordinal, pose.yawRad, pose.pitchRad, timeSec, applyBarrel, blend)
+            }
         }
 
-        // 3D projection & view matrices
-        Matrix.perspectiveM(projMatrix, 0, 72f, aspect, 0.1f, 80f)
+        Matrix.perspectiveM(projMatrix, 0, 74f, aspect, 0.1f, 80f)
         Matrix.setIdentityM(viewMatrix, 0)
         Matrix.rotateM(viewMatrix, 0, -Math.toDegrees(pose.pitchRad.toDouble()).toFloat(), 1f, 0f, 0f)
         Matrix.rotateM(viewMatrix, 0, -Math.toDegrees(pose.yawRad.toDouble()).toFloat(), 0f, 1f, 0f)
-        Matrix.translateM(viewMatrix, 0, -ipdShift, -1.6f, 0f) // standing eye height 1.6 m
+        Matrix.translateM(viewMatrix, 0, -ipdShift, -1.6f, 0f)
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
@@ -222,7 +241,10 @@ class SpatialRenderer(
         if (bladeFlowActive) {
             drawBladeFlowScene(bladeFlowProvider(), hand, timeSec)
         } else {
-            drawStandingFloorGrid(vpMatrix, timeSec)
+            if (environment != SpaceEnvironment.PASSTHROUGH && immersionBlend > 0.15f) {
+                drawStandingFloorGrid(vpMatrix, timeSec, immersionBlend)
+            }
+            drawAirPaintStrokes(airPaintProvider())
             drawSpatialWindows(windowsProvider())
         }
 
@@ -235,7 +257,7 @@ class SpatialRenderer(
         if (calibrationMode) {
             drawCalibrationCrosshairs(eyeSign, timeSec)
         } else if (gazeActive) {
-            drawReticle(eyeSign, reticleHighlight || hand.isPinching)
+            drawReticle(eyeSign, aspect, reticleHighlight || hand.isPinching, gazeDwellProgress)
         }
 
         if (hudDirty) {
@@ -245,7 +267,26 @@ class SpatialRenderer(
         drawHudChip(eyeSign)
     }
 
-    private fun drawCameraBackground(eyeSign: Float, applyBarrel: Boolean) {
+    private fun drawCameraBackground(eyeSign: Float, eyeWidth: Int, applyBarrel: Boolean) {
+        val rotDeg = resolveCameraRotationDeg(stMatrix, cameraRelativeRotationDeg, cameraRotationOverrideDeg)
+        val rotRad = (rotDeg * PI / 180.0).toFloat()
+
+        // Aspect-ratio cover crop so objects keep realistic proportions in both stereo and mono
+        val isSwapped = rotDeg == 90 || rotDeg == 270
+        val camW = (if (isSwapped) cameraBufferHeight else cameraBufferWidth).toFloat().coerceAtLeast(1f)
+        val camH = (if (isSwapped) cameraBufferWidth else cameraBufferHeight).toFloat().coerceAtLeast(1f)
+        val camAspect = camW / camH
+        val eyeAspect = eyeWidth.toFloat() / surfaceHeight.toFloat().coerceAtLeast(1f)
+        val scaleX: Float
+        val scaleY: Float
+        if (eyeAspect > camAspect) {
+            scaleX = 1.0f
+            scaleY = camAspect / eyeAspect
+        } else {
+            scaleX = eyeAspect / camAspect
+            scaleY = 1.0f
+        }
+
         oesShader.use()
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexId)
@@ -253,8 +294,10 @@ class SpatialRenderer(
         GLES30.glUniformMatrix4fv(oesShader.uniform("uStMatrix"), 1, false, stMatrix, 0)
         GLES30.glUniform1f(oesShader.uniform("uK1"), if (applyBarrel) distortionK1 else 0f)
         GLES30.glUniform1f(oesShader.uniform("uK2"), if (applyBarrel) distortionK2 else 0f)
-        GLES30.glUniform1f(oesShader.uniform("uSharpen"), if (sharpeningEnabled) 0.45f else 0f)
-        GLES30.glUniform1f(oesShader.uniform("uEyeOffset"), eyeSign * ipdOffset * 0.2f)
+        GLES30.glUniform1f(oesShader.uniform("uSharpen"), if (sharpeningEnabled) 0.42f else 0f)
+        GLES30.glUniform1f(oesShader.uniform("uEyeOffset"), eyeSign * ipdOffset * 0.16f)
+        GLES30.glUniform1f(oesShader.uniform("uExtraRotRad"), rotRad)
+        GLES30.glUniform2f(oesShader.uniform("uAspectScale"), scaleX, scaleY)
 
         fullQuadBuf.position(0)
         val aPos = GLES30.glGetAttribLocation(oesShader.id, "aPos")
@@ -274,7 +317,8 @@ class SpatialRenderer(
         yaw: Float,
         pitch: Float,
         timeSec: Float,
-        applyBarrel: Boolean
+        applyBarrel: Boolean,
+        alpha: Float
     ) {
         skyShader.use()
         GLES30.glUniform1i(skyShader.uniform("uEnv"), envIndex)
@@ -282,6 +326,7 @@ class SpatialRenderer(
         GLES30.glUniform1f(skyShader.uniform("uPitch"), pitch)
         GLES30.glUniform1f(skyShader.uniform("uTime"), timeSec)
         GLES30.glUniform1f(skyShader.uniform("uK1"), if (applyBarrel) distortionK1 * 0.5f else 0f)
+        GLES30.glUniform1f(skyShader.uniform("uAlpha"), alpha.coerceIn(0f, 1f))
 
         fullQuadBuf.position(0)
         val aPos = GLES30.glGetAttribLocation(skyShader.id, "aPos")
@@ -296,14 +341,11 @@ class SpatialRenderer(
         GLES30.glDisableVertexAttribArray(aUv)
     }
 
-    private fun drawStandingFloorGrid(vp: FloatArray, timeSec: Float) {
-        if (environment == SpaceEnvironment.PASSTHROUGH) return
+    private fun drawStandingFloorGrid(vp: FloatArray, timeSec: Float, blend: Float) {
         colorShader.use()
-        val uMvp = colorShader.uniform("uMvp")
-        val uColor = colorShader.uniform("uColor")
-        GLES30.glUniformMatrix4fv(uMvp, 1, false, vp, 0)
-        val alpha = 0.16f + 0.03f * sin(timeSec * 0.8f)
-        GLES30.glUniform4f(uColor, 0.22f, 0.74f, 0.97f, alpha)
+        GLES30.glUniformMatrix4fv(colorShader.uniform("uMvp"), 1, false, vp, 0)
+        val alpha = (0.18f + 0.03f * sin(timeSec * 0.8f)) * blend
+        GLES30.glUniform4f(colorShader.uniform("uColor"), 0.22f, 0.74f, 0.97f, alpha)
 
         val coords = ArrayList<Float>()
         val half = 12f
@@ -321,6 +363,32 @@ class SpatialRenderer(
         GLES30.glDisableVertexAttribArray(aPos)
     }
 
+    private fun drawAirPaintStrokes(engine: AirPaintEngine) {
+        val snapshot = synchronized(engine.strokes) { engine.strokes.toList() }
+        if (snapshot.isEmpty()) return
+        colorShader.use()
+        val uMvp = colorShader.uniform("uMvp")
+        val uColor = colorShader.uniform("uColor")
+        GLES30.glUniformMatrix4fv(uMvp, 1, false, vpMatrix, 0)
+        val aPos = GLES30.glGetAttribLocation(colorShader.id, "aPos")
+        GLES30.glEnableVertexAttribArray(aPos)
+        GLES30.glLineWidth(8f)
+        for (stroke in snapshot) {
+            if (stroke.points.size < 2) continue
+            val verts = FloatArray(stroke.points.size * 3)
+            stroke.points.forEachIndexed { idx, p ->
+                verts[idx * 3] = p.x
+                verts[idx * 3 + 1] = p.y
+                verts[idx * 3 + 2] = p.z
+            }
+            val fb = createFloatBuffer(verts)
+            GLES30.glUniform4f(uColor, stroke.colorRgb[0], stroke.colorRgb[1], stroke.colorRgb[2], 0.96f)
+            GLES30.glVertexAttribPointer(aPos, 3, GLES30.GL_FLOAT, false, 12, fb)
+            GLES30.glDrawArrays(GLES30.GL_LINE_STRIP, 0, stroke.points.size)
+        }
+        GLES30.glDisableVertexAttribArray(aPos)
+    }
+
     private fun drawSpatialWindows(windows: List<SpatialWindow>) {
         quadShader.use()
         val uMvp = quadShader.uniform("uMvp")
@@ -333,60 +401,28 @@ class SpatialRenderer(
             val texId = ensureWindowTexture(win)
             if (texId == 0) continue
 
-            // Subtle depth shadow behind panel
             drawWindowQuad(
-                position = win.position + Vec3(0f, -0.04f, -0.045f),
-                yawDeg = win.yawDeg,
-                width = win.width * 1.03f,
-                height = win.height * 1.05f,
-                texId = texId,
-                alpha = 0.22f,
-                curved = win.curved,
-                focused = false,
-                uMvp = uMvp, uAlpha = uAlpha, uCurved = uCurved, uBorder = uBorder
+                win.position + Vec3(0f, -0.04f, -0.045f), win.yawDeg,
+                win.width * 1.03f, win.height * 1.05f, texId, 0.22f, win.curved, false,
+                uMvp, uAlpha, uCurved, uBorder
             )
-
-            // Back thickness slab rim
             drawWindowQuad(
-                position = win.position + Vec3(0f, 0f, -0.02f),
-                yawDeg = win.yawDeg,
-                width = win.width + 0.03f,
-                height = win.height + 0.03f,
-                texId = texId,
-                alpha = 0.55f,
-                curved = win.curved,
-                focused = win.focused,
-                uMvp = uMvp, uAlpha = uAlpha, uCurved = uCurved, uBorder = uBorder
+                win.position + Vec3(0f, 0f, -0.02f), win.yawDeg,
+                win.width + 0.025f, win.height + 0.025f, texId, 0.55f, win.curved, win.focused,
+                uMvp, uAlpha, uCurved, uBorder
             )
-
-            // Primary panel face
             drawWindowQuad(
-                position = win.position,
-                yawDeg = win.yawDeg,
-                width = win.width,
-                height = win.height,
-                texId = texId,
-                alpha = 0.96f,
-                curved = win.curved,
-                focused = win.focused,
-                uMvp = uMvp, uAlpha = uAlpha, uCurved = uCurved, uBorder = uBorder
+                win.position, win.yawDeg,
+                win.width, win.height, texId, 0.97f, win.curved, win.focused,
+                uMvp, uAlpha, uCurved, uBorder
             )
         }
     }
 
     private fun drawWindowQuad(
-        position: Vec3,
-        yawDeg: Float,
-        width: Float,
-        height: Float,
-        texId: Int,
-        alpha: Float,
-        curved: Boolean,
-        focused: Boolean,
-        uMvp: Int,
-        uAlpha: Int,
-        uCurved: Int,
-        uBorder: Int
+        position: Vec3, yawDeg: Float, width: Float, height: Float,
+        texId: Int, alpha: Float, curved: Boolean, focused: Boolean,
+        uMvp: Int, uAlpha: Int, uCurved: Int, uBorder: Int
     ) {
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.translateM(modelMatrix, 0, position.x, position.y, position.z)
@@ -421,38 +457,24 @@ class SpatialRenderer(
         val uMvp = colorShader.uniform("uMvp")
         val uColor = colorShader.uniform("uColor")
 
-        // Wooden portal gate frame in front of player (enter / exit visual landmark)
         drawWireBox(Vec3(-1.35f, 1.55f, -3.5f), 0.14f, 2.5f, 0.14f, floatArrayOf(0.45f, 0.28f, 0.16f, 0.9f), uMvp, uColor)
         drawWireBox(Vec3(1.35f, 1.55f, -3.5f), 0.14f, 2.5f, 0.14f, floatArrayOf(0.45f, 0.28f, 0.16f, 0.9f), uMvp, uColor)
         drawWireBox(Vec3(0f, 2.85f, -3.5f), 3.1f, 0.18f, 0.18f, floatArrayOf(0.55f, 0.34f, 0.18f, 0.9f), uMvp, uColor)
 
-        // Incoming geometric blocks
         for (block in engine.blocks) {
             val col = if (block.isCyan) floatArrayOf(0.22f, 0.74f, 0.97f, 0.92f) else floatArrayOf(0.98f, 0.44f, 0.52f, 0.92f)
             drawWireBox(block.position, block.size, block.size, block.size, col, uMvp, uColor)
         }
-
-        // Split halves flying apart after clean slices
         for (part in engine.splitParticles) {
             val col = if (part.isCyan) floatArrayOf(0.45f, 0.90f, 1.0f, part.life) else floatArrayOf(1.0f, 0.62f, 0.68f, part.life)
             drawWireBox(part.position, 0.22f, 0.22f, 0.22f, col, uMvp, uColor)
         }
 
-        // Katana energy blade anchored to hand pointer
         val bx = (hand.pointerX - 0.5f) * 2.2f
         val by = 1.45f - (hand.pointerY - 0.5f) * 1.4f
         val glow = if (hand.isFist || hand.isPinching) 1.0f else 0.72f
-        drawWireBox(
-            Vec3(bx, by + 0.35f, -1.35f),
-            0.035f,
-            0.85f,
-            0.035f,
-            floatArrayOf(0.22f, 0.92f, 1.0f, glow),
-            uMvp,
-            uColor
-        )
+        drawWireBox(Vec3(bx, by + 0.35f, -1.35f), 0.035f, 0.85f, 0.035f, floatArrayOf(0.22f, 0.92f, 1.0f, glow), uMvp, uColor)
 
-        // Ribbon trail line behind katana
         if (engine.bladeTrail.size >= 2) {
             val trailVerts = FloatArray(engine.bladeTrail.size * 3)
             engine.bladeTrail.forEachIndexed { idx, p ->
@@ -478,13 +500,10 @@ class SpatialRenderer(
     ) {
         val hx = sx * 0.5f; val hy = sy * 0.5f; val hz = sz * 0.5f
         val v = floatArrayOf(
-            // Front face outline
             -hx,-hy, hz,  hx,-hy, hz,  hx,-hy, hz,  hx, hy, hz,
              hx, hy, hz, -hx, hy, hz, -hx, hy, hz, -hx,-hy, hz,
-            // Back face outline
             -hx,-hy,-hz,  hx,-hy,-hz,  hx,-hy,-hz,  hx, hy,-hz,
              hx, hy,-hz, -hx, hy,-hz, -hx, hy,-hz, -hx,-hy,-hz,
-            // Connectors
             -hx,-hy, hz, -hx,-hy,-hz,  hx,-hy, hz,  hx,-hy,-hz,
              hx, hy, hz,  hx, hy,-hz, -hx, hy, hz, -hx, hy,-hz
         )
@@ -536,29 +555,51 @@ class SpatialRenderer(
         GLES30.glDisableVertexAttribArray(aPos)
     }
 
-    private fun drawReticle(eyeSign: Float, active: Boolean) {
-        val segs = 24
-        val r = if (active) 0.028f else 0.020f
-        lineBuf.clear()
-        for (i in 0..segs) {
-            val a = (i.toFloat() / segs) * 2f * Math.PI.toFloat()
-            lineBuf.put(cos(a) * r + eyeSign * ipdOffset * 0.15f).put(sin(a) * r * 1.4f).put(0f)
-        }
-        lineBuf.flip()
+    private fun drawReticle(eyeSign: Float, aspect: Float, active: Boolean, dwellProgress: Float) {
+        val segs = 28
+        val rx = if (active) 0.026f else 0.020f
+        val ry = rx * aspect
+        val shiftX = eyeSign * ipdOffset * 0.12f
+
         colorShader.use()
         val id = FloatArray(16)
         Matrix.setIdentityM(id, 0)
         GLES30.glUniformMatrix4fv(colorShader.uniform("uMvp"), 1, false, id, 0)
+
+        // Base reticle ring
+        lineBuf.clear()
+        for (i in 0..segs) {
+            val a = (i.toFloat() / segs) * 2f * PI.toFloat()
+            lineBuf.put(cos(a) * rx + shiftX).put(sin(a) * ry).put(0f)
+        }
+        lineBuf.flip()
         if (active) {
-            GLES30.glUniform4f(colorShader.uniform("uColor"), 0.20f, 0.95f, 0.65f, 0.98f)
+            GLES30.glUniform4f(colorShader.uniform("uColor"), 0.20f, 0.95f, 0.65f, 0.95f)
         } else {
-            GLES30.glUniform4f(colorShader.uniform("uColor"), 0.22f, 0.74f, 0.97f, 0.90f)
+            GLES30.glUniform4f(colorShader.uniform("uColor"), 0.22f, 0.74f, 0.97f, 0.85f)
         }
         val aPos = GLES30.glGetAttribLocation(colorShader.id, "aPos")
         GLES30.glEnableVertexAttribArray(aPos)
         GLES30.glVertexAttribPointer(aPos, 3, GLES30.GL_FLOAT, false, 12, lineBuf)
         GLES30.glLineWidth(3.5f)
         GLES30.glDrawArrays(GLES30.GL_LINE_STRIP, 0, segs + 1)
+
+        // Glowing Gaze-Dwell progress arc (hands-free click indicator in BOTH eyes!)
+        if (dwellProgress > 0.02f) {
+            val arcSegs = (segs * dwellProgress.coerceIn(0f, 1f)).toInt().coerceAtLeast(1)
+            val arx = rx * 1.65f
+            val ary = ry * 1.65f
+            lineBuf.clear()
+            for (i in 0..arcSegs) {
+                val a = (PI / 2.0).toFloat() - (i.toFloat() / segs) * 2f * PI.toFloat()
+                lineBuf.put(cos(a) * arx + shiftX).put(sin(a) * ary).put(0f)
+            }
+            lineBuf.flip()
+            GLES30.glUniform4f(colorShader.uniform("uColor"), 0.20f, 0.96f, 0.72f, 1.0f)
+            GLES30.glVertexAttribPointer(aPos, 3, GLES30.GL_FLOAT, false, 12, lineBuf)
+            GLES30.glLineWidth(6.5f)
+            GLES30.glDrawArrays(GLES30.GL_LINE_STRIP, 0, arcSegs + 1)
+        }
         GLES30.glDisableVertexAttribArray(aPos)
     }
 
@@ -585,17 +626,17 @@ class SpatialRenderer(
 
     private fun redrawHudOverlay() {
         hudBitmap.eraseColor(Color.TRANSPARENT)
-        hudPaint.color = Color.argb(205, 11, 17, 32)
-        hudCanvas.drawRoundRect(RectF(8f, 16f, 504f, 112f), 42f, 42f, hudPaint)
+        hudPaint.color = Color.argb(200, 11, 17, 32)
+        hudCanvas.drawRoundRect(RectF(10f, 18f, 630f, 110f), 42f, 42f, hudPaint)
         hudPaint.style = Paint.Style.STROKE
         hudPaint.strokeWidth = 3f
-        hudPaint.color = Color.argb(180, 56, 189, 248)
-        hudCanvas.drawRoundRect(RectF(8f, 16f, 504f, 112f), 42f, 42f, hudPaint)
+        hudPaint.color = Color.argb(175, 56, 189, 248)
+        hudCanvas.drawRoundRect(RectF(10f, 18f, 630f, 110f), 42f, 42f, hudPaint)
         hudPaint.style = Paint.Style.FILL
         hudPaint.color = Color.rgb(248, 250, 252)
-        hudPaint.textSize = 26f
+        hudPaint.textSize = 24f
         hudPaint.textAlign = Paint.Align.CENTER
-        hudCanvas.drawText(hudStatusText, 256f, 74f, hudPaint)
+        hudCanvas.drawText(hudStatusText.take(44), 320f, 72f, hudPaint)
 
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, hudOverlayTexId)
         GLUtils.texSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, hudBitmap)
@@ -687,17 +728,29 @@ class SpatialRenderer(
             uniform float uK2;
             uniform float uSharpen;
             uniform float uEyeOffset;
+            uniform float uExtraRotRad;
+            uniform vec2 uAspectScale;
             in vec2 vUv;
             out vec4 fragColor;
             void main() {
                 vec2 p = vUv - vec2(0.5 + uEyeOffset, 0.5);
                 float r2 = dot(p, p);
-                vec2 warped = p * (1.0 + uK1 * r2 + uK2 * r2 * r2) + 0.5;
-                if (warped.x < 0.0 || warped.x > 1.0 || warped.y < 0.0 || warped.y > 1.0) {
+                vec2 warped = p * (1.0 + uK1 * r2 + uK2 * r2 * r2);
+
+                // Aspect-ratio cover scaling + upright camera rotation around center
+                vec2 scaled = warped * uAspectScale;
+                float cs = cos(uExtraRotRad);
+                float sn = sin(uExtraRotRad);
+                vec2 rot = vec2(
+                    scaled.x * cs - scaled.y * sn,
+                    scaled.x * sn + scaled.y * cs
+                ) + 0.5;
+
+                if (rot.x < 0.0 || rot.x > 1.0 || rot.y < 0.0 || rot.y > 1.0) {
                     fragColor = vec4(0.03, 0.05, 0.09, 1.0);
                     return;
                 }
-                vec2 uv = (uStMatrix * vec4(warped, 0.0, 1.0)).xy;
+                vec2 uv = (uStMatrix * vec4(rot, 0.0, 1.0)).xy;
                 vec3 c = texture(uTex, uv).rgb;
                 if (uSharpen > 0.01) {
                     vec2 texel = vec2(1.0 / 960.0, 1.0 / 540.0);
@@ -733,6 +786,7 @@ class SpatialRenderer(
             uniform float uPitch;
             uniform float uTime;
             uniform float uK1;
+            uniform float uAlpha;
             in vec2 vUv;
             out vec4 fragColor;
 
@@ -746,7 +800,7 @@ class SpatialRenderer(
                 vec2 uv = p * (1.0 + uK1 * r2) + 0.5;
                 float y = clamp(uv.y + uPitch * 0.35, 0.0, 1.0);
                 vec3 col;
-                if (uEnv == 1) { // Starry Observatory
+                if (uEnv == 1) {
                     col = mix(vec3(0.04, 0.08, 0.18), vec3(0.01, 0.02, 0.06), smoothstep(0.35, 1.0, y));
                     vec2 starCell = floor((uv + vec2(uYaw * 0.18, 0.0)) * 90.0);
                     float s = hash(starCell);
@@ -754,25 +808,25 @@ class SpatialRenderer(
                         float twinkle = 0.5 + 0.5 * sin(uTime * 3.0 + s * 60.0);
                         col += vec3(0.75, 0.88, 1.0) * twinkle * 0.85;
                     }
-                } else if (uEnv == 2) { // Sunrise Lake
+                } else if (uEnv == 2) {
                     vec3 water = mix(vec3(0.08, 0.18, 0.26), vec3(0.42, 0.34, 0.32), smoothstep(0.0, 0.48, y));
                     vec3 sky = mix(vec3(0.98, 0.68, 0.42), vec3(0.24, 0.44, 0.68), smoothstep(0.48, 1.0, y));
                     col = y < 0.48 ? water : sky;
-                } else if (uEnv == 3) { // Snowy Pines
+                } else if (uEnv == 3) {
                     col = mix(vec3(0.78, 0.85, 0.92), vec3(0.14, 0.20, 0.34), smoothstep(0.42, 1.0, y));
                     vec2 flake = floor(vec2(uv.x * 48.0 + sin(uTime + uv.y * 4.0) * 1.5, uv.y * 48.0 + uTime * 3.5));
                     if (hash(flake) > 0.992) col += vec3(0.7);
-                } else if (uEnv == 4) { // Sunset Dunes
+                } else if (uEnv == 4) {
                     vec3 sand = mix(vec3(0.28, 0.14, 0.14), vec3(0.72, 0.36, 0.24), smoothstep(0.0, 0.46, y));
                     vec3 sky = mix(vec3(0.96, 0.46, 0.36), vec3(0.22, 0.12, 0.32), smoothstep(0.46, 1.0, y));
                     col = y < 0.46 ? sand : sky;
-                } else if (uEnv == 5) { // Dark Cinema Hall
+                } else if (uEnv == 5) {
                     float v = 1.0 - smoothstep(0.0, 0.85, length(p * 1.3));
                     col = mix(vec3(0.015, 0.02, 0.035), vec3(0.06, 0.08, 0.13), v);
-                } else { // Minimal Focus Studio
+                } else {
                     col = mix(vec3(0.07, 0.11, 0.20), vec3(0.12, 0.18, 0.30), y);
                 }
-                fragColor = vec4(col, 1.0);
+                fragColor = vec4(col, uAlpha);
             }
             """.trimIndent()
         )
@@ -788,7 +842,7 @@ class SpatialRenderer(
             void main() {
                 vec3 p = aPos;
                 if (uCurved > 0.5) {
-                    p.z += (p.x * p.x) * 0.28;
+                    p.z += (p.x * p.x) * 0.26;
                 }
                 gl_Position = uMvp * vec4(p, 1.0);
                 vUv = aUv;
@@ -843,7 +897,7 @@ class SpatialRenderer(
             in vec2 aUv;
             out vec2 vUv;
             void main() {
-                vec2 pos = vec2(aPos.x * 0.48 + uShiftX, aPos.y * 0.08 - 0.78);
+                vec2 pos = vec2(aPos.x * 0.56 + uShiftX, aPos.y * 0.075 + 0.80);
                 gl_Position = vec4(pos, 0.0, 1.0);
                 vUv = vec2(aUv.x, 1.0 - aUv.y);
             }
@@ -869,4 +923,29 @@ class SpatialRenderer(
                 put(data)
                 position(0)
             }
+
+    companion object {
+        /**
+         * Resolves the extra clockwise UV rotation needed so CameraX SurfaceTexture frames
+         * render upright in landscape VR.
+         * - If user explicitly picks 0/90/180/270, honors that directly.
+         * - In Auto mode (-1), inspects any rotation already baked into stMatrix so we never
+         *   double-rotate, and applies the missing delta from [relativeRotationDeg].
+         */
+        fun resolveCameraRotationDeg(
+            stMatrix: FloatArray,
+            relativeRotationDeg: Int,
+            overrideDeg: Int
+        ): Int {
+            if (overrideDeg in listOf(0, 90, 180, 270)) return overrideDeg
+            val stAngleRad = atan2(stMatrix.getOrElse(1) { 0f }.toDouble(), stMatrix.getOrElse(0) { 1f }.toDouble())
+            val stAngleDeg = (((Math.toDegrees(stAngleRad) / 90.0).roundToInt() * 90) % 360 + 360) % 360
+            val desiredDeg = ((relativeRotationDeg % 360) + 360) % 360
+            return if (stAngleDeg == 0 && (desiredDeg == 90 || desiredDeg == 270)) {
+                desiredDeg
+            } else {
+                0
+            }
+        }
+    }
 }

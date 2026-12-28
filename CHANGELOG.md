@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.0 (28 December 2026)
+
+Major real-device VR UX upgrade based on live headset testing!
+
+### Fixed
+- **Camera Passthrough 90° Rotation & Aspect Ratio:** CameraX `Preview` & `ImageAnalysis` now set `targetRotation`, read `TransformationInfo.rotationDegrees`, rotate analysis bitmaps upright for MediaPipe/OCR, inspect `SurfaceTexture` transform rotation to avoid double-rotation, apply aspect-correct cover cropping, and provide a live **Cam ↻90°** button (`Auto / 0° / 90° / 180° / 270°`) right inside the 3D VR dock & Settings.
+- **True Stereoscopic 3D VR Dock & Menus:** Removed the single-screen 2D bottom dock and 2D modal overlays from `VR_STEREO` mode! Every menu (`Hub`, `Spaces`, `VR Settings`, `Air Paint`, `Calculator`, `Clock`, `OCR`) and the floating dock now render stereoscopically inside OpenGL ES 3.0 for **both eyes**.
+- **Landscape Head Tracking Remap & Center Framing:** Added `SensorManager.remapCoordinateSystem` for upright landscape VR viewing (`ROTATION_90` / `ROTATION_270` with live `DisplayListener`) and `TYPE_GAME_ROTATION_VECTOR` support so windows frame cleanly right in front of your eyes without drifting off-screen.
+- **Immersive Sticky Fullscreen:** Hides the Android status bar, notification icons, and bottom navigation gesture pill during VR sessions.
+
+### Added
+- **Hands-Free Gaze-Dwell Progress Ring:** Look at any 3D button in VR for ~1.1 s to fill the glowing cyan progress arc around the reticle and click automatically — zero controller or hand visibility required.
+- **Headset Volume Key Controls:** `Volume Up` clicks the hovered VR target; `Volume Down` returns to the Hub menu or exits mini-games.
+- **3D Air Paint Mode:** Draw glowing neon strokes directly in mid-air inside your room or virtual Space (`Cyan`, `Coral`, `Emerald`, `Amber`, Undo & Clear).
+- **Mixed Reality Immersion Blend:** Smoothly blend your real camera room into any virtual Space (`0% Room` → `50% MR` → `100% VR`).
+- **VR Viewer Presets:** Quick profiles for Generic VR Box, Shinecon G10, Cardboard v1, Cardboard v2, and Low Distortion.
+
 ## 1.0.0 (28 December 2026)
 
 Initial public open-source release of **HandBoard VR**.

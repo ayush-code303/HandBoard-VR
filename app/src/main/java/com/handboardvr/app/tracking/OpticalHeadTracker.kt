@@ -5,6 +5,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.view.Surface
 import com.handboardvr.app.core.TrackingMode
 import kotlin.math.PI
 import kotlin.math.abs
@@ -19,25 +20,26 @@ data class HeadPose(
 )
 
 /**
- * Dual-mode head tracker supporting:
- * 1) Gyroscope-free optical-flow estimation from back-camera luma frames (grid block matching
- *    with median-like outlier rejection so moving hands don't yank your head view!).
- * 2) Hardware Rotation Vector / Gyroscope fusion when available.
+ * Dual-mode head tracker with proper landscape VR coordinate remapping:
+ * 1) Hardware Rotation Vector / Gyroscope remapped for upright headset viewing
+ *    (back camera facing forward, display facing user's eyes in ROTATION_90 or ROTATION_270).
+ * 2) Gyroscope-free optical-flow block matching from camera luma frames with perimeter
+ *    sampling and median outlier rejection.
  * 3) Touch/drag fallback for emulators or handheld testing.
  */
 class OpticalHeadTracker(context: Context) : SensorEventListener {
 
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private val rotationSensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+    private val rotationSensor: Sensor? =
+        sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
     private val gyroSensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
 
     val hasHardwareGyro: Boolean = rotationSensor != null || gyroSensor != null
 
-    @Volatile
-    var mode: TrackingMode = TrackingMode.AUTO
-
-    @Volatile
-    var sensitivity: Float = 1.0f
+    @Volatile var mode: TrackingMode = TrackingMode.AUTO
+    @Volatile var sensitivity: Float = 1.0f
+    @Volatile var displayRotation: Int = Surface.ROTATION_90
 
     private var baseYaw = 0f
     private var basePitch = 0f
@@ -46,13 +48,11 @@ class OpticalHeadTracker(context: Context) : SensorEventListener {
     private var roll = 0f
     private var rawSensorYaw = 0f
     private var rawSensorPitch = 0f
-    private var rawSensorRoll = 0f
     private var lastDeltaYaw = 0f
     private var lastDeltaPitch = 0f
     private var sensorInitialized = false
     private var lastGyroTs = 0L
 
-    // Downsampled luma buffer for fast zero-allocation optical flow
     private val gridW = 48
     private val gridH = 27
     private var prevLuma: ByteArray? = null
@@ -60,14 +60,14 @@ class OpticalHeadTracker(context: Context) : SensorEventListener {
     private val tempDx = FloatArray(32)
     private val tempDy = FloatArray(32)
 
-    private val rotMatrix = FloatArray(9)
+    private val rawRotMatrix = FloatArray(9)
+    private val remappedRotMatrix = FloatArray(9)
     private val orientAngles = FloatArray(3)
     private val lock = Any()
 
     fun start() {
         val useSensor = when (mode) {
-            TrackingMode.GYROSCOPE -> hasHardwareGyro
-            TrackingMode.AUTO -> hasHardwareGyro
+            TrackingMode.GYROSCOPE, TrackingMode.AUTO -> hasHardwareGyro
             TrackingMode.OPTICAL_FLOW, TrackingMode.TOUCH_ONLY -> false
         }
         if (useSensor) {
@@ -105,18 +105,12 @@ class OpticalHeadTracker(context: Context) : SensorEventListener {
         }
     }
 
-    /**
-     * Pure Kotlin optical-flow update from an NV21/YUV_420_888 Y-plane buffer.
-     * Uses sparse perimeter patches (ignoring the center where the user's hand moves!)
-     * and computes the median displacement so moving foreground objects cannot drift the scene.
-     */
     fun updateFromLumaFrame(yPlane: ByteArray, width: Int, height: Int, rowStride: Int) {
         if (mode == TrackingMode.TOUCH_ONLY) return
         if (mode == TrackingMode.GYROSCOPE && hasHardwareGyro) return
         if (mode == TrackingMode.AUTO && hasHardwareGyro && sensorInitialized) return
         if (width < gridW || height < gridH || yPlane.isEmpty()) return
 
-        // Downsample full luma frame to 48x27
         for (gy in 0 until gridH) {
             val sy = (gy * height) / gridH
             val rowOffset = sy * rowStride
@@ -136,18 +130,14 @@ class OpticalHeadTracker(context: Context) : SensorEventListener {
         val (flowX, flowY) = estimateMedianBlockFlow(prev, currLuma, gridW, gridH)
         System.arraycopy(currLuma, 0, prev, 0, currLuma.size)
 
-        // Convert pixel shift on the 48x27 grid to approximate angular delta (~62 deg horizontal FOV)
         val scaleX = (1.08f / gridW) * sensitivity
         val scaleY = (0.64f / gridH) * sensitivity
         val dYaw = flowX * scaleX
         val dPitch = -flowY * scaleY
-
-        // Deadband suppresses camera noise jitter
         val filteredYaw = if (abs(dYaw) > 0.0028f) dYaw else 0f
         val filteredPitch = if (abs(dPitch) > 0.0028f) dPitch else 0f
 
         synchronized(lock) {
-            // Smooth exponential blend keeps windows rock-steady
             yaw = yaw * 0.9992f + filteredYaw * 0.85f
             pitch = (pitch * 0.9992f + filteredPitch * 0.85f).coerceIn(-1.2f, 1.2f)
             lastDeltaYaw = filteredYaw
@@ -155,10 +145,6 @@ class OpticalHeadTracker(context: Context) : SensorEventListener {
         }
     }
 
-    /**
-     * Computes robust block-matching displacement between two downsampled luma buffers.
-     * Exposed internally for unit testing.
-     */
     internal fun estimateMedianBlockFlow(
         prev: ByteArray,
         curr: ByteArray,
@@ -168,14 +154,12 @@ class OpticalHeadTracker(context: Context) : SensorEventListener {
         val searchR = 3
         val blockHalf = 2
         var sampleCount = 0
-
-        // Sample patches biased toward outer ring so foreground hands in center don't disturb head tracking
         val cols = intArrayOf(6, 14, 24, 34, 42)
         val rows = intArrayOf(5, 13, 21)
 
         for (ry in rows) {
             for (rx in cols) {
-                if (rx == 24 && ry == 13) continue // skip center hand zone
+                if (rx == 24 && ry == 13) continue
                 if (rx - blockHalf - searchR < 0 || rx + blockHalf + searchR >= w) continue
                 if (ry - blockHalf - searchR < 0 || ry + blockHalf + searchR >= h) continue
 
@@ -205,7 +189,6 @@ class OpticalHeadTracker(context: Context) : SensorEventListener {
                     }
                 }
 
-                // Only accept patches with real texture and meaningful improvement
                 if (bestSad < 2800 && (bestDx == 0 && bestDy == 0 || bestSad < centerSad * 0.92)) {
                     if (sampleCount < tempDx.size) {
                         tempDx[sampleCount] = bestDx.toFloat()
@@ -228,12 +211,20 @@ class OpticalHeadTracker(context: Context) : SensorEventListener {
 
         synchronized(lock) {
             when (event.sensor.type) {
-                Sensor.TYPE_ROTATION_VECTOR -> {
-                    SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
-                    SensorManager.getOrientation(rotMatrix, orientAngles)
-                    val newYaw = orientAngles[0]
+                Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_ROTATION_VECTOR -> {
+                    SensorManager.getRotationMatrixFromVector(rawRotMatrix, event.values)
+
+                    // Remap sensor coordinate frame for upright landscape VR viewing
+                    // (user holds screen vertically in front of eyes, looking out the back camera)
+                    val (axisX, axisY) = remapAxesForVr(displayRotation)
+                    SensorManager.remapCoordinateSystem(rawRotMatrix, axisX, axisY, remappedRotMatrix)
+                    SensorManager.getOrientation(remappedRotMatrix, orientAngles)
+
+                    // Negate azimuth so turning head right turns the camera view right (windows shift left)
+                    val newYaw = -orientAngles[0]
                     val newPitch = -orientAngles[1]
                     val newRoll = orientAngles[2]
+
                     if (!sensorInitialized) {
                         baseYaw = newYaw
                         basePitch = newPitch
@@ -241,16 +232,14 @@ class OpticalHeadTracker(context: Context) : SensorEventListener {
                     }
                     rawSensorYaw = newYaw
                     rawSensorPitch = newPitch
-                    rawSensorRoll = newRoll
 
-                    val targetYaw = wrapAngle(newYaw - baseYaw)
-                    val targetPitch = (newPitch - basePitch).coerceIn(-1.25f, 1.25f)
+                    val targetYaw = wrapAngle(newYaw - baseYaw) * sensitivity
+                    val targetPitch = ((newPitch - basePitch) * sensitivity).coerceIn(-1.25f, 1.25f)
                     lastDeltaYaw = wrapAngle(targetYaw - yaw)
                     lastDeltaPitch = targetPitch - pitch
-                    // Smooth complementary filter eliminates micro-jitter
-                    yaw += lastDeltaYaw * 0.45f
-                    pitch += lastDeltaPitch * 0.45f
-                    roll = roll * 0.7f + newRoll * 0.3f
+                    yaw += lastDeltaYaw * 0.55f
+                    pitch += lastDeltaPitch * 0.55f
+                    roll = roll * 0.72f + newRoll * 0.28f
                 }
 
                 Sensor.TYPE_GYROSCOPE -> {
@@ -263,8 +252,10 @@ class OpticalHeadTracker(context: Context) : SensorEventListener {
                     val dt = (now - lastGyroTs) / 1_000_000_000f
                     lastGyroTs = now
                     if (dt <= 0f || dt > 0.25f) return
-                    val dYaw = -event.values[0] * dt * sensitivity
-                    val dPitch = event.values[1] * dt * sensitivity
+                    // In landscape VR, phone X axis points toward right/left/up depending on side
+                    val sign = if (displayRotation == Surface.ROTATION_270) -1f else 1f
+                    val dYaw = event.values[0] * sign * dt * sensitivity
+                    val dPitch = event.values[1] * sign * dt * sensitivity
                     sensorInitialized = true
                     rawSensorYaw += dYaw
                     rawSensorPitch += dPitch
@@ -289,10 +280,25 @@ class OpticalHeadTracker(context: Context) : SensorEventListener {
         HeadPose(yaw, pitch, roll, lastDeltaYaw, lastDeltaPitch, label)
     }
 
-    private fun wrapAngle(a: Float): Float {
-        var r = a
-        while (r > PI) r -= (2 * PI).toFloat()
-        while (r < -PI) r += (2 * PI).toFloat()
-        return r
+    companion object {
+        /**
+         * Returns the Android SensorManager axis remap pair for upright VR headset viewing.
+         * - ROTATION_90 (standard landscape, top of phone left): world Y goes along device +X,
+         *   forward gaze (-Z) looks through the back camera.
+         * - ROTATION_270 (reverse landscape, top of phone right): invert X and Y axes.
+         */
+        fun remapAxesForVr(displayRotation: Int): Pair<Int, Int> = when (displayRotation) {
+            Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Z
+            Surface.ROTATION_0 -> SensorManager.AXIS_X to SensorManager.AXIS_Z
+            Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_Z
+            else -> SensorManager.AXIS_X to SensorManager.AXIS_Z // ROTATION_90
+        }
+
+        fun wrapAngle(a: Float): Float {
+            var r = a
+            while (r > PI) r -= (2 * PI).toFloat()
+            while (r < -PI) r += (2 * PI).toFloat()
+            return r
+        }
     }
 }

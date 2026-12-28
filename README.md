@@ -78,16 +78,17 @@ Swap your physical room for **Starry Observatory**, **Sunrise Lake**, **Snowy Pi
   <img src="docs/images/gestures.jpg" alt="Bare-hand VR gesture controls guide" width="92%">
 </p>
 
-| Action | Hand Gesture | External Input |
-| :--- | :--- | :--- |
-| **Aim** | Turn your head (or look at target) | Mouse / Left Analog Stick |
-| **Click / Focus** | Touch thumb & index finger together | `A` / `Enter` / Left Click |
-| **Scroll / Push-Pull Depth** | Hold pinch & move hand up/down or in/out | Mouse Wheel / Right Stick |
-| **Quick Menu** | Hold an open palm briefly | `B` / `Esc` |
-| **Recenter View** | Dock `Recenter` chip | `R` / `R1` |
-| **Slice in BladeFlow** | Hold fist or swing hand cleanly | Move pointer & swipe |
+| Action | Hands-Free / Gaze | Hand Gesture | Headset / External |
+| :--- | :--- | :--- | :--- |
+| **Aim** | Turn your head | Look at target | Mouse / Left Analog Stick |
+| **Click / Select** | Hold gaze on any 3D button (`1.1 s` progress ring) | Touch thumb & index together | Screen Tap / `Vol+` / `A` / `Enter` |
+| **Home / Back Menu** | Select `Menu` on 3D VR dock | Hold open palm briefly | `Vol-` / `B` / `Esc` |
+| **Scroll / Depth** | Select dock controls | Hold pinch & move hand in/out | Mouse Wheel / Right Stick |
+| **Rotate Camera 90°** | Select `Cam ↻90°` on 3D VR dock | Pinch `Cam ↻90°` | Settings → Camera Rotation |
+| **Air Paint Draw** | Toggle `Start Draw` & move head | Pinch in mid-air | Tap screen to start/pause |
+| **Slice in BladeFlow** | Move reticle across blocks | Hold fist or swing hand | Move pointer & swipe |
 
-> **Tip:** Good ambient lighting helps your phone's back camera track your hand faster and more accurately.
+> **Tip:** Inside **VR Stereo Mode**, all menus and the floating dock render stereoscopically in **both eyes** — no single-screen 2D overlays blocking your headset view! If your phone's camera starts rotated, tap or gaze-dwell `Cam ↻90°` on the floating 3D dock to cycle `Auto / 0° / 90° / 180° / 270°`.
 
 ---
 

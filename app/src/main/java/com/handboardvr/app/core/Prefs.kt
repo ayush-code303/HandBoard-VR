@@ -82,8 +82,34 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putFloat("head_sensitivity", value.coerceIn(0.3f, 2.5f)).apply()
 
     var defaultWindowDepth: Float
-        get() = sp.getFloat("default_window_depth", 2.2f).coerceIn(0.7f, 30.0f)
+        get() = sp.getFloat("default_window_depth", 2.4f).coerceIn(0.7f, 30.0f)
         set(value) = sp.edit().putFloat("default_window_depth", value.coerceIn(0.7f, 30.0f)).apply()
+
+    // -1 = Auto, otherwise explicit clockwise rotation override (0, 90, 180, 270)
+    var cameraRotationOverrideDeg: Int
+        get() = sp.getInt("camera_rotation_override_deg", -1)
+        set(value) = sp.edit().putInt("camera_rotation_override_deg", value).apply()
+
+    var gazeDwellEnabled: Boolean
+        get() = sp.getBoolean("gaze_dwell_enabled", true)
+        set(value) = sp.edit().putBoolean("gaze_dwell_enabled", value).apply()
+
+    var gazeDwellSeconds: Float
+        get() = sp.getFloat("gaze_dwell_seconds", 1.1f).coerceIn(0.5f, 2.5f)
+        set(value) = sp.edit().putFloat("gaze_dwell_seconds", value.coerceIn(0.5f, 2.5f)).apply()
+
+    var volumeKeyControlsEnabled: Boolean
+        get() = sp.getBoolean("volume_key_controls", true)
+        set(value) = sp.edit().putBoolean("volume_key_controls", value).apply()
+
+    // 0.0 = pure passthrough, 0.5 = mixed reality blend, 1.0 = full virtual space
+    var immersionBlend: Float
+        get() = sp.getFloat("immersion_blend", 0.0f).coerceIn(0.0f, 1.0f)
+        set(value) = sp.edit().putFloat("immersion_blend", value.coerceIn(0.0f, 1.0f)).apply()
+
+    var viewerPreset: String
+        get() = sp.getString("viewer_preset", "Generic VR Box") ?: "Generic VR Box"
+        set(value) = sp.edit().putString("viewer_preset", value).apply()
 
     var tutorialCompleted: Boolean
         get() = sp.getBoolean("tutorial_completed", false)

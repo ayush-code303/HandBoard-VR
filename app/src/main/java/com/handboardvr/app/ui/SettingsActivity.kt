@@ -119,6 +119,58 @@ class SettingsActivity : AppCompatActivity() {
             prefs.soundEffectsEnabled
         ) { prefs.soundEffectsEnabled = it }
 
+        addSwitch(
+            "Gaze-Dwell Auto-Click",
+            "Look at any 3D VR button to fill the ring and click hands-free",
+            prefs.gazeDwellEnabled
+        ) { prefs.gazeDwellEnabled = it }
+
+        addSwitch(
+            "Volume Key VR Controls",
+            "Vol+ clicks hovered VR button • Vol- returns to VR Menu",
+            prefs.volumeKeyControlsEnabled
+        ) { prefs.volumeKeyControlsEnabled = it }
+
+        // Camera rotation override cycler
+        val rotLabel = { v: Int -> if (v < 0) "Auto" else "${v}°" }
+        val camRotBtn = Button(this).apply {
+            text = "Camera Rotation: ${rotLabel(prefs.cameraRotationOverrideDeg)}  (Tap to Cycle)"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = cardBg("#38BDF8")
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 8; bottomMargin = 10 }
+            setOnClickListener {
+                val seq = listOf(-1, 0, 90, 180, 270)
+                val next = seq[(seq.indexOf(prefs.cameraRotationOverrideDeg) + 1) % seq.size]
+                prefs.cameraRotationOverrideDeg = next
+                text = "Camera Rotation: ${rotLabel(next)}  (Tap to Cycle)"
+            }
+        }
+        col.addView(camRotBtn)
+
+        // Headset viewer preset cycler
+        val presetBtn = Button(this).apply {
+            text = "VR Viewer Preset: ${prefs.viewerPreset}  (Tap to Cycle)"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = cardBg("#818CF8")
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 10 }
+            setOnClickListener {
+                val all = com.handboardvr.app.core.ViewerPresets.all
+                val next = all[(all.indexOfFirst { it.name == prefs.viewerPreset } + 1) % all.size]
+                prefs.viewerPreset = next.name
+                prefs.ipdOffset = next.ipdOffset
+                prefs.distortionK1 = next.distortionK1
+                prefs.distortionK2 = next.distortionK2
+                text = "VR Viewer Preset: ${next.name}  (Tap to Cycle)"
+            }
+        }
+        col.addView(presetBtn)
+
         // Tracking mode cycler button
         val modeBtn = Button(this).apply {
             text = "Head Tracking Mode: ${prefs.trackingMode.name}  (Tap to Cycle)"
@@ -127,7 +179,7 @@ class SettingsActivity : AppCompatActivity() {
             background = cardBg("#38BDF8")
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 8; bottomMargin = 16 }
+            ).apply { topMargin = 4; bottomMargin = 16 }
             setOnClickListener {
                 val modes = TrackingMode.entries
                 val next = modes[(prefs.trackingMode.ordinal + 1) % modes.size]
